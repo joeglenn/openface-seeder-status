@@ -1,0 +1,27 @@
+# systemd USER unit. Install:
+#   mkdir -p ~/.config/systemd/user
+#   cp openface-seeder-status.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now openface-seeder-status
+#   sudo loginctl enable-linger "$USER"     # keep it running after logout / start at boot
+#
+# Your user must be in the `docker` group, and must be able to read the
+# seeder's data directory (set OFS_DATA_DIR if it isn't found automatically).
+
+[Unit]
+Description=OpenFace seeder status page
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/bin/python3 %h/openface-seeder-status/openface_seeder_status.py
+Environment=OFS_BIND=0.0.0.0
+Environment=OFS_PORT=8642
+# Environment=OFS_CONTAINER=openface-seeder
+# Environment=OFS_DATA_DIR=/mnt/openface
+# Environment=OFS_TITLE=my-node
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

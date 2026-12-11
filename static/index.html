@@ -1,0 +1,417 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f0e0c">
+<title>OpenFace seeder status</title>
+<meta name="color-scheme" content="dark">
+<style>
+@font-face{font-family:"Geist";font-weight:400 600;font-display:swap;src:url(fonts/Geist.woff2) format("woff2")}
+@font-face{font-family:"Geist Mono";font-weight:400 500;font-display:swap;src:url(fonts/GeistMono.woff2) format("woff2")}
+@font-face{font-family:"Instrument Serif";font-weight:400;font-display:swap;src:url(fonts/InstrumentSerif.woff2) format("woff2")}
+@font-face{font-family:"Instrument Serif";font-style:italic;font-weight:400;font-display:swap;src:url(fonts/InstrumentSerif-Italic.woff2) format("woff2")}
+:root{
+  --bg:#0f0e0c; --panel:#161512; --panel-2:#1c1a16; --line:#2a2722; --line-2:#36322b;
+  --ink:#efe8da; --ink-2:#c9c0ae; --muted:#8a8172; --faint:#5e584e;
+  --down:#f2b14e; --down-dim:rgba(242,177,78,.16);
+  --up:#8fd0c8;   --up-dim:rgba(143,208,200,.14);
+  --seed:#9ccf8f; --warn:#e8a25a; --bad:#e46f5a;
+  --sans:"Geist",ui-sans-serif,system-ui,sans-serif;
+  --mono:"Geist Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+  --serif:"Instrument Serif",Georgia,serif;
+  --r:10px;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 var(--sans);-webkit-font-smoothing:antialiased}
+body{padding:max(20px,env(safe-area-inset-top)) 20px 48px}
+.wrap{max-width:1180px;margin:0 auto}
+.num{font-family:var(--mono);font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+.muted{color:var(--muted)} .faint{color:var(--faint)}
+h2{font:500 11px/1 var(--sans);letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin:0 0 16px}
+
+/* top bar */
+.top{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;padding:6px 0 22px;border-bottom:1px solid var(--line);margin-bottom:22px}
+.brand{display:flex;align-items:baseline;gap:14px}
+.brand .host{font:400 40px/1 var(--serif);letter-spacing:.01em}
+.brand .host i{color:var(--down)}
+.brand .what{color:var(--muted);font-size:13px}
+.meta{display:flex;gap:18px;flex-wrap:wrap;align-items:center;font-size:12.5px;color:var(--ink-2)}
+.meta span b{font-weight:500;color:var(--ink)}
+.pill{display:inline-flex;align-items:center;gap:8px;padding:6px 12px 6px 10px;border:1px solid var(--line-2);border-radius:99px;font-weight:500;font-size:12.5px}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--seed);box-shadow:0 0 0 0 rgba(156,207,143,.5);animation:pulse 2.4s infinite}
+.pill.bad .dot{background:var(--bad);animation:none}
+.pill.stale .dot{background:var(--warn);animation:none}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(156,207,143,.45)}70%{box-shadow:0 0 0 8px rgba(156,207,143,0)}100%{box-shadow:0 0 0 0 rgba(156,207,143,0)}}
+
+/* grid */
+.grid{display:grid;gap:18px}
+.g-top{grid-template-columns:1.35fr 1fr}
+.g-bottom{grid-template-columns:1.25fr 1fr}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:20px 22px}
+
+/* storage */
+.big{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:18px}
+.big .v{font:500 44px/1 var(--mono);letter-spacing:-.03em}
+.big .v small{font-size:20px;color:var(--ink-2);margin-left:4px}
+.big .of{color:var(--muted)}
+.bar{position:relative;height:14px;border-radius:4px;background:var(--panel-2);border:1px solid var(--line);overflow:hidden;display:flex}
+.bar > div{height:100%}
+.seg-have{background:var(--down)}
+.seg-want{background:repeating-linear-gradient(-45deg,rgba(242,177,78,.38) 0 4px,rgba(242,177,78,.12) 4px 8px)}
+.legend{display:grid;grid-template-columns:repeat(3,auto);justify-content:start;gap:6px 28px;margin-top:14px;font-size:12.5px}
+.legend .k{display:flex;align-items:center;gap:8px;color:var(--muted)}
+.legend .sw{width:10px;height:10px;border-radius:2px}
+.legend .val{font-family:var(--mono);color:var(--ink);font-size:13px;margin-top:2px}
+.foot{margin-top:18px;padding-top:14px;border-top:1px dashed var(--line);font-size:12.5px;color:var(--ink-2);display:flex;gap:22px;flex-wrap:wrap}
+.foot b{font-weight:500;color:var(--ink)}
+
+/* traffic */
+.rates{display:grid;grid-template-columns:1fr 1fr;gap:0}
+.rate{padding:0 0 4px}
+.rate + .rate{padding-left:22px;border-left:1px solid var(--line)}
+.rate .lab{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted);margin-bottom:8px}
+.rate .lab i{width:8px;height:8px;border-radius:50%}
+.rate .v{font:500 32px/1 var(--mono);letter-spacing:-.03em}
+.rate .v small{font-size:15px;color:var(--ink-2);margin-left:3px}
+.rate .t{margin-top:8px;font-size:12.5px;color:var(--muted)}
+.rate .t b{font-family:var(--mono);font-weight:400;color:var(--ink-2)}
+.spark{display:block;width:100%;height:46px;margin-top:16px}
+
+/* chart */
+.chart-panel{margin-top:18px}
+.chart-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
+.chart-head h2{margin:0}
+.seg{display:inline-flex;border:1px solid var(--line-2);border-radius:8px;overflow:hidden}
+.seg button{all:unset;cursor:pointer;padding:6px 12px;font:500 12px var(--sans);color:var(--muted);min-height:20px}
+.seg button[aria-pressed=true]{background:var(--panel-2);color:var(--ink)}
+.seg button:focus-visible{outline:2px solid var(--down);outline-offset:-2px}
+.chart{position:relative;height:210px}
+.chart svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.chart .tip{position:absolute;top:0;pointer-events:none;background:var(--panel-2);border:1px solid var(--line-2);border-radius:8px;padding:8px 10px;font-size:12px;white-space:nowrap;opacity:0;transition:opacity .12s}
+.chart .tip .r{display:flex;gap:8px;align-items:center}
+.chart .tip i{width:7px;height:7px;border-radius:50%}
+.empty{display:grid;place-items:center;height:100%;color:var(--faint);font-size:13px}
+
+/* archives */
+.arch{margin-top:18px}
+.arch-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:6px}
+.arch-head h2{margin:0}
+.rows{display:flex;flex-direction:column}
+.row{display:grid;grid-template-columns:minmax(0,2.1fr) minmax(0,2fr) 88px 56px 168px;gap:18px;align-items:center;padding:14px 0;border-top:1px solid var(--line)}
+.row:first-child{border-top:0}
+.row .name{min-width:0}
+.row .repo{font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .repo .org{color:var(--muted);font-weight:400}
+.row .sub{display:flex;gap:8px;align-items:center;margin-top:4px;font-size:12px;color:var(--muted);flex-wrap:wrap}
+.chip{font:500 11px/1 var(--mono);padding:4px 6px;border-radius:4px;background:var(--panel-2);border:1px solid var(--line-2);color:var(--ink-2)}
+.prog .track{height:6px;border-radius:3px;background:var(--panel-2);overflow:hidden}
+.prog .fill{height:100%;background:var(--down);border-radius:3px;transition:width .6s ease}
+.prog .fill.seed{background:var(--seed)}
+.prog .fill.idle{background:var(--faint)}
+.prog .nums{display:flex;justify-content:space-between;margin-top:6px;font-size:12px;color:var(--muted)}
+.prog .nums .num{color:var(--ink-2)}
+.cell{font-size:12.5px;color:var(--ink-2)}
+.cell .l{display:block;font-size:11px;color:var(--faint);margin-bottom:2px}
+.state{font-size:12px;display:flex;flex-direction:column;align-items:flex-end;gap:4px;text-align:right}
+.st{display:inline-flex;align-items:center;gap:6px;font-weight:500;white-space:nowrap}
+.st .eta{font-weight:400;color:var(--ink-2);font-family:var(--mono);font-size:11.5px}
+.st i{width:6px;height:6px;border-radius:50%}
+.st.downloading{color:var(--down)} .st.downloading i{background:var(--down)}
+.st.seeding{color:var(--seed)} .st.seeding i{background:var(--seed)}
+.st.idle,.st.queued{color:var(--muted)} .st.idle i,.st.queued i{background:var(--faint)}
+.st.blocked{color:var(--bad)} .st.blocked i{background:var(--bad)}
+.health{font-size:11.5px;color:var(--muted)}
+.health.endangered b{color:var(--bad);font-weight:500}
+.health.vulnerable b{color:var(--warn);font-weight:500}
+.health.immortal b{color:var(--seed);font-weight:500}
+.small-note{padding:14px 0 2px;border-top:1px solid var(--line);font-size:12.5px;color:var(--muted)}
+.small-note button{all:unset;cursor:pointer;color:var(--ink-2);text-decoration:underline;text-decoration-color:var(--line-2);text-underline-offset:3px}
+.small-list{display:none;columns:2;column-gap:28px;margin-top:10px;font:12px/1.9 var(--mono);color:var(--muted)}
+.small-list.open{display:block}
+
+/* events & network */
+.g-bottom{margin-top:18px}
+.events{list-style:none;margin:0;padding:0;max-height:340px;overflow:auto}
+.events li{display:grid;grid-template-columns:62px 1fr;gap:12px;padding:8px 0;border-top:1px solid var(--line);font-size:12.5px}
+.events li:first-child{border-top:0}
+.events time{font:12px var(--mono);color:var(--faint)}
+.events .txt{color:var(--ink-2);word-break:break-word}
+.events .error .txt{color:#e9a294}
+.events .done .txt{color:var(--seed)}
+.kv{display:grid;grid-template-columns:1fr auto;gap:0;font-size:13px}
+.kv div{padding:9px 0;border-top:1px solid var(--line)}
+.kv div:nth-child(-n+2){border-top:0}
+.kv .k{color:var(--muted)}
+.kv .v{text-align:right;font-family:var(--mono);color:var(--ink)}
+.share{margin-top:16px;font:400 22px/1.25 var(--serif);color:var(--ink-2)}
+.share em{color:var(--down);font-style:italic}
+footer{margin-top:28px;color:var(--faint);font-size:12px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px}
+footer a{color:var(--muted);text-underline-offset:3px;text-decoration-color:var(--line-2)}
+
+@media (max-width:900px){
+  .g-top,.g-bottom{grid-template-columns:1fr}
+  .row{grid-template-columns:1fr;gap:8px}
+  .row .cell{display:none}
+  .row .state{flex-direction:row;justify-content:space-between;align-items:center;text-align:left}
+  .row .repo{white-space:normal;word-break:break-word}
+  .brand .host{font-size:34px}
+  .big .v{font-size:36px}
+  .small-list{columns:1}
+}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div class="brand">
+      <div class="host"><span id="host">&nbsp;</span><i>.</i></div>
+      <div class="what">OpenFace archive seeder</div>
+    </div>
+    <div class="meta">
+      <span class="pill" id="pill"><span class="dot"></span><span id="pillText">Connecting…</span></span>
+      <span>up <b id="uptime">—</b></span>
+      <span>region <b id="region">—</b></span>
+      <span>image <b class="num" id="image">—</b></span>
+      <span>heartbeat <b id="hb">—</b></span>
+    </div>
+  </header>
+
+  <section class="grid g-top">
+    <div class="panel">
+      <h2>Storage</h2>
+      <div class="big"><span class="v num" id="haveBig">—</span><span class="of">on disk of <span class="num" id="budgetTxt">—</span> pledged</span></div>
+      <div class="bar" id="bar"><div class="seg-have" id="segHave"></div><div class="seg-want" id="segWant"></div></div>
+      <div class="legend">
+        <div><div class="k"><span class="sw" style="background:var(--down)"></span>Downloaded</div><div class="val" id="lgHave">—</div></div>
+        <div><div class="k"><span class="sw" style="background:repeating-linear-gradient(-45deg,rgba(242,177,78,.5) 0 3px,rgba(242,177,78,.15) 3px 6px)"></span>Adopted, pending</div><div class="val" id="lgWant">—</div></div>
+        <div><div class="k"><span class="sw" style="border:1px solid var(--line-2)"></span>Unclaimed budget</div><div class="val" id="lgFree">—</div></div>
+      </div>
+      <div class="foot">
+        <span>Drive <b id="diskTxt">—</b></span>
+        <span>Archives <b id="archCount">—</b></span>
+        <span>ETA to finish adopted <b id="eta">—</b></span>
+      </div>
+    </div>
+    <div class="panel">
+      <h2>Traffic</h2>
+      <div class="rates">
+        <div class="rate"><div class="lab"><i style="background:var(--down)"></i>Download</div><div class="v num" id="rxRate">—</div><div class="t">total <b id="rxTot">—</b></div></div>
+        <div class="rate"><div class="lab"><i style="background:var(--up)"></i>Upload to swarm</div><div class="v num" id="txRate">—</div><div class="t">total <b id="txTot">—</b> · ratio <b id="ratio">—</b></div></div>
+      </div>
+      <svg class="spark" id="spark" viewBox="0 0 300 46" preserveAspectRatio="none" aria-label="last 30 minutes"></svg>
+      <div class="t muted" style="font-size:11.5px;margin-top:4px">last 30 min</div>
+    </div>
+  </section>
+
+  <section class="panel chart-panel">
+    <div class="chart-head">
+      <h2>Throughput</h2>
+      <div class="seg" role="group" aria-label="range">
+        <button data-r="1h" aria-pressed="false">1h</button>
+        <button data-r="24h" aria-pressed="true">24h</button>
+        <button data-r="7d" aria-pressed="false">7d</button>
+      </div>
+    </div>
+    <div class="chart" id="chart"><svg id="chartSvg"></svg><div class="tip" id="tip"></div></div>
+  </section>
+
+  <section class="panel arch">
+    <div class="arch-head">
+      <h2>Archives</h2>
+      <div class="seg" role="group" aria-label="filter">
+        <button data-f="active" aria-pressed="true">Active</button>
+        <button data-f="seeding" aria-pressed="false">Seeding</button>
+        <button data-f="all" aria-pressed="false">All</button>
+      </div>
+    </div>
+    <div class="rows" id="rows"></div>
+    <div class="small-note" id="smallNote"></div>
+  </section>
+
+  <section class="grid g-bottom">
+    <div class="panel">
+      <h2>Activity</h2>
+      <ul class="events" id="events"></ul>
+    </div>
+    <div class="panel">
+      <h2>The swarm · openface.co</h2>
+      <div class="kv" id="kv"></div>
+      <div class="share" id="share"></div>
+    </div>
+  </section>
+
+  <footer><span id="updated">—</span><span>Read-only · refreshes every 5 s · <a href="https://github.com/joeglenn/openface-seeder-status">openface-seeder-status</a> <span id="ver"></span></span></footer>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const SMALL = 50e6;
+let S = null, range = localStorage.getItem("of.range") || "24h", filter = localStorage.getItem("of.filter") || "active";
+
+function bytes(n, dp){ if(n==null||isNaN(n)) return "—"; const u=["B","KB","MB","GB","TB"]; let i=0; while(Math.abs(n)>=1000&&i<u.length-1){n/=1000;i++}
+  const d = dp ?? (n>=100||i===0?0:n>=10?1:2); return n.toFixed(d)+" "+u[i]; }
+function bytesSplit(n){ const s=bytes(n).split(" "); return `${s[0]}<small>${s[1]}</small>`; }
+function rateSplit(n){ const s=bytes(n).split(" "); return `${s[0]}<small>${s[1]}/s</small>`; }
+function dur(sec){ if(!isFinite(sec)||sec<0) return "—"; sec=Math.round(sec);
+  const d=Math.floor(sec/86400), h=Math.floor(sec%86400/3600), m=Math.floor(sec%3600/60);
+  return d? `${d}d ${h}h` : h? `${h}h ${m}m` : m? `${m}m` : `${sec}s`; }
+function ago(t){ return t ? dur(Date.now()/1000 - t)+" ago" : "—"; }
+const hhmm = t => new Date(t*1000).toLocaleTimeString([], {hour:"2-digit", minute:"2-digit", hour12:false});
+
+function series(points, windowSec, bucketSec){
+  const now = Date.now()/1000, from = now - windowSec;
+  const pts = points.filter(p => p[0] >= from - bucketSec*2);
+  const out = [];
+  for(let i=1;i<pts.length;i++){
+    const dt = pts[i][0]-pts[i-1][0]; if(dt<=0||dt>900) { out.push([pts[i][0], null, null]); continue; }
+    out.push([pts[i][0], Math.max(0,(pts[i][1]-pts[i-1][1])/dt), Math.max(0,(pts[i][2]-pts[i-1][2])/dt)]);
+  }
+  if(bucketSec<=60) return out.filter(p=>p[0]>=from);
+  const b = new Map();
+  for(const p of out){ if(p[1]==null||p[0]<from) continue; const k=Math.floor(p[0]/bucketSec)*bucketSec; const a=b.get(k)||[0,0,0]; a[0]+=p[1];a[1]+=p[2];a[2]++; b.set(k,a); }
+  return [...b.entries()].sort((x,y)=>x[0]-y[0]).map(([k,a])=>[k+bucketSec/2,a[0]/a[2],a[1]/a[2]]);
+}
+
+function path(data, idx, x, y, close){
+  let d="", pen=false, first=null, last=null;
+  for(const p of data){ if(p[idx]==null){ pen=false; continue; }
+    const X=x(p[0]).toFixed(1), Y=y(p[idx]).toFixed(1);
+    d += (pen?"L":"M")+X+","+Y; pen=true; if(first==null) first=X; last=X; }
+  if(close && first!=null) d += `L${last},${y(0)}L${first},${y(0)}Z`;
+  return d;
+}
+
+function drawChart(){
+  if(!S) return;
+  const win = {"1h":3600,"24h":86400,"7d":604800}[range], bucket = {"1h":60,"24h":300,"7d":1800}[range];
+  const data = series(S.history, win, bucket);
+  const el = $("chart"), svg = $("chartSvg"), W = el.clientWidth, H = el.clientHeight, padL=52, padB=22, padT=8;
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  const valid = data.filter(p=>p[1]!=null);
+  if(valid.length < 2){ svg.innerHTML = ""; el.querySelector(".empty")||el.insertAdjacentHTML("beforeend",`<div class="empty">Collecting history — the chart fills in over the next few minutes.</div>`); return; }
+  el.querySelector(".empty")?.remove();
+  const now = Date.now()/1000, t0 = now-win;
+  const maxV = Math.max(1, ...valid.map(p=>Math.max(p[1],p[2]))) * 1.12;
+  const x = t => padL + (t-t0)/(win)*(W-padL-6), y = v => padT + (1-v/maxV)*(H-padT-padB);
+  let g = "";
+  for(let i=0;i<=3;i++){ const v=maxV*i/3, Y=y(v).toFixed(1);
+    g += `<line x1="${padL}" x2="${W}" y1="${Y}" y2="${Y}" stroke="var(--line)" stroke-dasharray="${i?'2 4':''}"/>`;
+    g += `<text x="${padL-8}" y="${+Y+4}" text-anchor="end" fill="var(--faint)" font-size="10.5" font-family="var(--mono)">${i?bytes(v,0)+"/s":"0"}</text>`; }
+  const ticks = W < 600 ? 3 : 6; for(let i=0;i<=ticks;i++){ const t=t0+win*i/ticks;
+    const lab = range==="7d" ? new Date(t*1000).toLocaleDateString([], {weekday:"short"}) : hhmm(t);
+    g += `<text x="${x(t)}" y="${H-4}" text-anchor="${i===0?'start':i===ticks?'end':'middle'}" fill="var(--faint)" font-size="10.5" font-family="var(--mono)">${lab}</text>`; }
+  g += `<path d="${path(data,1,x,y,true)}" fill="var(--down-dim)"/><path d="${path(data,1,x,y)}" fill="none" stroke="var(--down)" stroke-width="1.6" stroke-linejoin="round"/>`;
+  g += `<path d="${path(data,2,x,y,true)}" fill="var(--up-dim)"/><path d="${path(data,2,x,y)}" fill="none" stroke="var(--up)" stroke-width="1.6" stroke-linejoin="round"/>`;
+  g += `<line id="cur" y1="${padT}" y2="${H-padB}" stroke="var(--line-2)" opacity="0"/>`;
+  svg.innerHTML = g;
+  const tip = $("tip"), cur = svg.querySelector("#cur");
+  el.onpointermove = e => { const r=el.getBoundingClientRect(), mx=e.clientX-r.left; if(mx<padL){ el.onpointerleave(); return; }
+    const t = t0 + (mx-padL)/(W-padL-6)*win; let best=null; for(const p of valid){ if(!best||Math.abs(p[0]-t)<Math.abs(best[0]-t)) best=p; }
+    if(!best) return; const X=x(best[0]); cur.setAttribute("x1",X); cur.setAttribute("x2",X); cur.setAttribute("opacity",1);
+    tip.innerHTML = `<div class="faint num" style="margin-bottom:4px">${range==="7d"?new Date(best[0]*1000).toLocaleString([], {weekday:"short",hour:"2-digit",minute:"2-digit",hour12:false}):hhmm(best[0])}</div>
+      <div class="r"><i style="background:var(--down)"></i>↓ <span class="num">${bytes(best[1])}/s</span></div><div class="r"><i style="background:var(--up)"></i>↑ <span class="num">${bytes(best[2])}/s</span></div>`;
+    tip.style.opacity=1; tip.style.left = Math.min(W-tip.offsetWidth, Math.max(0, X+12))+"px"; };
+  el.onpointerleave = () => { tip.style.opacity=0; cur?.setAttribute("opacity",0); };
+}
+
+function drawSpark(){
+  const data = series(S.history, 1800, 60).filter(p=>p[1]!=null), svg=$("spark");
+  if(data.length<2){ svg.innerHTML=""; return; }
+  const t0=Date.now()/1000-1800, maxV=Math.max(1,...data.map(p=>Math.max(p[1],p[2])))*1.1;
+  const x=t=>(t-t0)/1800*300, y=v=>44-v/maxV*42;
+  svg.innerHTML = `<path d="${path(data,1,x,y,true)}" fill="var(--down-dim)"/><path d="${path(data,1,x,y)}" fill="none" stroke="var(--down)" stroke-width="1.4" vector-effect="non-scaling-stroke"/>
+    <path d="${path(data,2,x,y)}" fill="none" stroke="var(--up)" stroke-width="1.4" vector-effect="non-scaling-stroke"/>`;
+}
+
+function healthTxt(n){
+  if(!n || n.seeders==null) return "";
+  const h = n.health || "";
+  return `<span class="health ${esc(h)}"><b>${esc(h||"")}</b> · ${n.seeders} seeder${n.seeders===1?"":"s"}</span>`;
+}
+
+function renderArchives(){
+  const big = S.archives.filter(a => a.size >= SMALL), small = S.archives.filter(a => a.size < SMALL);
+  const order = {downloading:0, idle:1, queued:2, blocked:3, seeding:4};
+  let list = big.filter(a => filter==="all" || (filter==="seeding" ? a.state==="seeding" : a.state!=="seeding"));
+  list.sort((a,b) => order[a.state]-order[b.state] || b.size-a.size);
+  const label = {downloading:"Downloading", seeding:"Seeding", idle:"Waiting for peers", queued:"Queued", blocked:"Blocked"};
+  $("rows").innerHTML = list.length ? list.map(a => {
+    const [org, ...rest] = a.repo.split("/"); const pct = a.state==="seeding"?100:a.pct;
+    const left = Math.max(0, a.total - a.done), eta = a.rate>0 ? dur(left/a.rate) : "—";
+    const scope = a.full ? "full" : `${a.slices} slice${a.slices===1?"":"s"}`;
+    return `<div class="row">
+      <div class="name"><div class="repo" title="${esc(a.repo)}"><span class="org">${esc(org)}/</span>${esc(rest.join("/"))}</div>
+        <div class="sub">${a.subset?`<span class="chip">${esc(a.subset)}</span>`:""}<span>${esc(a.type)} · ${scope} · ${bytes(a.size)}</span></div></div>
+      <div class="prog"><div class="track"><div class="fill ${a.state==="seeding"?"seed":a.state==="downloading"?"":"idle"}" style="width:${pct.toFixed(2)}%"></div></div>
+        <div class="nums"><span class="num">${pct.toFixed(1)}%</span><span>${bytes(a.done)} / ${bytes(a.total)}</span></div></div>
+      <div class="cell"><span class="l">rate</span><span class="num">${a.state==="downloading"?bytes(a.rate)+"/s":"—"}</span></div>
+      <div class="cell"><span class="l">peers</span><span class="num">${a.peers ?? "—"}</span></div>
+      <div class="state"><span class="st ${a.state}"><i></i>${label[a.state]}${a.state==="downloading"&&a.rate>0?` <span class="eta">${eta} left</span>`:""}</span>${a.error?`<span class="health" title="${esc(a.error)}">bad torrent upstream</span>`:healthTxt(a.net)}</div>
+    </div>`; }).join("") : `<div class="empty" style="padding:28px 0">Nothing here yet.</div>`;
+  const seedingSmall = small.filter(a=>a.state==="seeding").length;
+  const open = $("smallList")?.classList.contains("open");
+  $("smallNote").innerHTML = small.length ? `+ ${small.length} small slices (configs, tokenizers, READMEs) · ${seedingSmall} seeding ·
+     <button id="smallBtn" aria-expanded="${!!open}">${open?"hide":"show"}</button>
+     <div class="small-list ${open?"open":""}" id="smallList">${small.sort((a,b)=>a.repo.localeCompare(b.repo)).map(a=>`<div>${a.state==="seeding"?"✓":"·"} ${esc(a.key)} <span class="faint">${bytes(a.size)}</span></div>`).join("")}</div>` : "";
+  $("smallBtn")?.addEventListener("click", () => { $("smallList").classList.toggle("open"); renderArchives(); });
+}
+
+function render(){
+  const c = S.container, n = S.net, d = S.disk;
+  if($("host").textContent !== S.title){ $("host").textContent = S.title; document.title = `${S.title} · OpenFace seeder`; }
+  $("ver").textContent = "v" + S.version;
+  const running = c.running, hbAge = c.heartbeat ? Date.now()/1000 - c.heartbeat : Infinity;
+  const pill = $("pill"); pill.className = "pill" + (!running ? " bad" : hbAge > 1800 ? " stale" : "");
+  const anyDl = S.archives.some(a=>a.state==="downloading");
+  $("pillText").textContent = !running ? `Container ${c.status||"down"}` : !d.ok ? "Data dir unreadable" : hbAge>1800 ? "No heartbeat" : anyDl ? "Seeding · downloading" : "Seeding";
+  $("uptime").textContent = c.started ? dur(Date.now()/1000 - Date.parse(c.started)/1000) : "—";
+  $("region").textContent = c.region || "—"; $("image").textContent = c.image || "—"; $("hb").textContent = ago(c.heartbeat);
+
+  const have = S.archives.reduce((s,a)=>s+Math.min(a.done||0,a.size||a.total),0);
+  const committed = S.committed, budget = S.budget, want = Math.max(0, committed-have);
+  $("haveBig").innerHTML = bytesSplit(have); $("budgetTxt").textContent = budget ? bytes(budget) : "—";
+  const denom = Math.max(budget, committed, 1);
+  $("segHave").style.width = (have/denom*100)+"%"; $("segWant").style.width = (want/denom*100)+"%";
+  $("lgHave").textContent = bytes(have); $("lgWant").textContent = bytes(want); $("lgFree").textContent = bytes(Math.max(0,budget-committed));
+  $("diskTxt").textContent = d.ok ? `${bytes(d.used)} used · ${bytes(d.free)} free` : (d.error || "—");
+  const seeding = S.archives.filter(a=>a.state==="seeding").length;
+  $("archCount").textContent = `${S.archives.length} adopted · ${seeding} seeding`;
+  $("eta").textContent = n.rx_rate > 1000 ? dur(want / n.rx_rate) : "—";
+
+  $("rxRate").innerHTML = rateSplit(n.rx_rate); $("txRate").innerHTML = rateSplit(n.tx_rate);
+  $("rxTot").textContent = bytes(n.total_rx); $("txTot").textContent = bytes(n.total_tx);
+  $("ratio").textContent = n.total_rx ? (n.total_tx/n.total_rx).toFixed(3) : "—";
+
+  renderArchives(); drawChart(); drawSpark();
+
+  $("events").innerHTML = S.events.map(e => `<li class="${esc(e.kind)}"><time>${hhmm(e.t)}</time><span class="txt">${esc(e.text)}</span></li>`).join("") || `<li><span></span><span class="faint">No activity yet.</span></li>`;
+  const st = S.network;
+  if(st){
+    $("kv").innerHTML = [
+      ["Active seed nodes", st.active_seed_nodes], ["Archives in catalog", st.total_repos],
+      ["Verified data", bytes(st.verified_bytes)], ["Endangered (<3 seeders)", st.endangered_count],
+      ["Vulnerable (3–9)", st.vulnerable_count], ["Immortal (10+)", st.immortal_count],
+      ["Active leechers", st.active_swarm_leechers], ["Tier-0 coverage", st.tier0_coverage_pct+"%"],
+    ].map(([k,v])=>`<div class="k">${k}</div><div class="v">${esc(v)}</div>`).join("");
+    const pct = st.verified_bytes ? committed/st.verified_bytes*100 : 0;
+    $("share").innerHTML = `${esc(S.title)} has pledged to hold <em>${pct<0.1?pct.toFixed(2):pct.toFixed(1)}%</em> of everything OpenFace has verified.`;
+  } else { $("kv").innerHTML = `<div class="k faint">Waiting for openface.co…</div><div></div>`; }
+  $("updated").textContent = "Updated " + new Date().toLocaleTimeString([], {hour12:false});
+}
+
+async function tick(){
+  try { const r = await fetch("/api/status", {cache:"no-store"}); S = await r.json(); render(); }
+  catch(e){ $("pill").className="pill bad"; $("pillText").textContent="Status server unreachable"; }
+}
+document.querySelectorAll("[data-r]").forEach(b => { b.setAttribute("aria-pressed", b.dataset.r===range);
+  b.onclick = () => { range=b.dataset.r; localStorage.setItem("of.range",range); document.querySelectorAll("[data-r]").forEach(x=>x.setAttribute("aria-pressed",x===b)); drawChart(); }; });
+document.querySelectorAll("[data-f]").forEach(b => { b.setAttribute("aria-pressed", b.dataset.f===filter);
+  b.onclick = () => { filter=b.dataset.f; localStorage.setItem("of.filter",filter); document.querySelectorAll("[data-f]").forEach(x=>x.setAttribute("aria-pressed",x===b)); renderArchives(); }; });
+addEventListener("resize", () => S && drawChart());
+tick(); setInterval(tick, 5000);
+</script>
+</body>
+</html>

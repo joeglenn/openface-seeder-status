@@ -1,0 +1,29 @@
+# Status page for an existing OpenFace seeder container.
+#
+#   docker compose up -d      ->  http://<this-host>:8642
+#
+# The seeder's data must be mounted at /data (read-only is fine) so the page
+# can read seeder_state.json and disk usage. Use the SAME volume or host path
+# your seeder uses:
+#   - seeder started with `-v openface-data:/data`  -> keep the volume below
+#   - seeder started with `-v /mnt/openface:/data`  -> use "/mnt/openface:/data:ro"
+
+services:
+  status:
+    image: ghcr.io/joeglenn/openface-seeder-status:latest
+    container_name: openface-seeder-status
+    restart: unless-stopped
+    ports:
+      - "8642:8642"
+    environment:
+      OFS_CONTAINER: openface-seeder    # name of your seeder container
+      # OFS_TITLE: my-node              # defaults to the Docker host's name
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - openface-data:/data:ro
+      - status-state:/state
+
+volumes:
+  openface-data:
+    external: true      # created by the seeder's `docker run -v openface-data:/data`
+  status-state:
