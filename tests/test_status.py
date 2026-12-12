@@ -98,6 +98,57 @@ class ParseLine(unittest.TestCase):
         self.assertEqual(ofs.log_time(TS), 1797029562.0)
 
 
+class Sync(unittest.TestCase):
+    def test_silence_means_success(self):
+        st = ofs.SyncTracker(300)
+        st.on_start(0)
+        st.on_heartbeat(100)                         # initial sync done -> ticker starts at 100
+        self.assertEqual(st.status(100 + 3600), (100 + 11 * 300, 0))
+
+    def test_failures_and_recovery(self):
+        st = ofs.SyncTracker(300)
+        st.on_start(0)
+        st.on_heartbeat(100)
+        for k in (4, 5, 6):
+            st.on_failure(100 + k * 300 + 30)
+        self.assertEqual(st.status(100 + 6 * 300 + 120), (100 + 3 * 300, 3))
+        self.assertEqual(st.status(100 + 7 * 300 + 120), (100 + 7 * 300, 0))
+
+    def test_initial_failure(self):
+        st = ofs.SyncTracker(300)
+        st.on_start(0)
+        st.on_failure(40, initial=True)
+        self.assertEqual(st.status(100), (None, 1))
+        self.assertEqual(st.status(40 + 300 + 100), (40 + 300, 0))
+
+    def test_rotated_logs_anchor_on_failure(self):
+        st = ofs.SyncTracker(300)
+        st.on_failure(1030)                           # slot began at 1000
+        st.on_failure(1330)
+        self.assertEqual(st.status(1300 + 120), (None, 2))
+        self.assertEqual(st.status(1600 + 120), (1600, 0))
+
+    def test_no_information(self):
+        st = ofs.SyncTracker(300)
+        self.assertEqual(st.status(1000), (None, 0))
+        st.on_heartbeat(500)
+        self.assertEqual(st.status(1000), (500, 0))
+
+    def test_collector_wiring(self):
+        d = tempfile.mkdtemp()
+        c = ofs.Collector(cfg(data_dir=d))
+        base = int(time.time()) - 3600
+        def ln(t, m):
+            return time.strftime("%Y/%m/%d %H:%M:%S", time.gmtime(t)) + " [openface-seeder] " + m
+        c.apply(ofs.parse_line(ln(base, "starting peer=p budget=1000 bytes strategy=x")))
+        c.apply(ofs.parse_line(ln(base + 60, "heartbeat synced with x (peer=p, full=1, slices=2)")))
+        for k in range(1, 12):
+            c.apply(ofs.parse_line(ln(base + 60 + k * 300 + 30, "sync error: context deadline exceeded")))
+        ct = c.snapshot()["container"]
+        self.assertGreaterEqual(ct["sync_failures"], 3)
+        self.assertEqual(ct["last_sync"], base + 60)
+
+
 class LogStream(unittest.TestCase):
     def frame(self, data, stream=1):
         return struct.pack(">BxxxI", stream, len(data)) + data

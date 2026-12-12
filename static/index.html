@@ -174,7 +174,7 @@ footer a{color:var(--muted);text-underline-offset:3px;text-decoration-color:var(
       <span>up <b id="uptime">—</b></span>
       <span>region <b id="region">—</b></span>
       <span>image <b class="num" id="image">—</b></span>
-      <span>heartbeat <b id="hb">—</b></span>
+      <span>last check-in <b id="hb">—</b></span>
     </div>
   </header>
 
@@ -363,12 +363,13 @@ function render(){
   const c = S.container, n = S.net, d = S.disk;
   if($("host").textContent !== S.title){ $("host").textContent = S.title; document.title = `${S.title} · OpenFace seeder`; }
   $("ver").textContent = "v" + S.version;
-  const running = c.running, hbAge = c.heartbeat ? Date.now()/1000 - c.heartbeat : Infinity;
-  const pill = $("pill"); pill.className = "pill" + (!running ? " bad" : hbAge > 1800 ? " stale" : "");
+  const running = c.running, syncBad = (c.sync_failures || 0) >= 3;
+  const pill = $("pill"); pill.className = "pill" + (!running ? " bad" : syncBad ? " stale" : "");
   const anyDl = S.archives.some(a=>a.state==="downloading");
-  $("pillText").textContent = !running ? `Container ${c.status||"down"}` : !d.ok ? "Data dir unreadable" : hbAge>1800 ? "No heartbeat" : anyDl ? "Seeding · downloading" : "Seeding";
+  $("pillText").textContent = !running ? `Container ${c.status||"down"}` : !d.ok ? "Data dir unreadable" : syncBad ? `Can't reach openface.co (${c.sync_failures} failed syncs)` : anyDl ? "Seeding · downloading" : "Seeding";
   $("uptime").textContent = c.started ? dur(Date.now()/1000 - Date.parse(c.started)/1000) : "—";
-  $("region").textContent = c.region || "—"; $("image").textContent = c.image || "—"; $("hb").textContent = ago(c.heartbeat);
+  $("region").textContent = c.region || "—"; $("image").textContent = c.image || "—"; $("hb").textContent = c.last_sync ? "~" + ago(c.last_sync) : "—";
+  $("hb").title = c.sync_failures ? `${c.sync_failures} most recent sync(s) failed` : "";
 
   const have = S.archives.reduce((s,a)=>s+Math.min(a.done||0,a.size||a.total),0);
   const committed = S.committed, budget = S.budget, want = Math.max(0, committed-have);

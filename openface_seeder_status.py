@@ -22,7 +22,7 @@ from collections import deque
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-__version__ = "1.0.0"
+__version__ = "1.0.1"
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATIC = os.path.join(HERE, "static")
@@ -77,7 +77,7 @@ _RE_BLOCK = re.compile(r"(?:failed to adopt (?:slices for )?|p2p warning for )(.
 _EVENTS = [
     ("adopt", re.compile(r"^(adopted|promoted) ")),
     ("rebalance", re.compile(r"^rebalanced: ")),
-    ("error", re.compile(r"^(failed to adopt|sync error|embedded p2p warning|restore p2p warning|discarding corrupted)")),
+    ("error", re.compile(r"^(failed to adopt|sync error|initial sync warning|embedded p2p warning|restore p2p warning|discarding corrupted)")),
     ("info", re.compile(r"^(starting peer=|failover: |shutting down)")),
 ]
 
@@ -116,8 +116,72 @@ def parse_line(line):
                 out["blocked_reason"] = b.group(2)[:200]
             if rec:
                 out.update(rec)
+            if msg.startswith(("sync error", "initial sync warning")):
+                out["sync_failed"] = True
             return out
     return None
+
+
+class SyncTracker:
+    """Estimate when the seeder last checked in with openface.co.
+
+    The seeder runs one sync immediately at start, then one per poll interval on
+    a fixed ticker. A successful heartbeat is only logged when what the node holds
+    changes, so silence normally means success; only failures are always logged.
+    We anchor the ticker grid on the end of the initial sync and treat every
+    grid slot without a logged failure as a successful check-in.
+    """
+
+    GRACE = 90       # seconds after a slot before we assume it finished
+
+    def __init__(self, interval=300):
+        self.interval = interval
+        self.reset()
+
+    def reset(self):
+        self.anchor = None          # time the ticker started (end of initial sync)
+        self.pending_start = False  # saw "starting", waiting for the initial sync to end
+        self.failed = set()         # grid slot numbers whose sync failed
+        self.initial_failed = False
+        self.fallback = None        # last logged heartbeat, if we never found an anchor
+
+    def on_start(self, t):
+        self.reset()
+        self.pending_start = True
+
+    def on_heartbeat(self, t):
+        if self.pending_start:
+            self.anchor, self.pending_start = t, False
+        elif self.anchor is None:
+            self.fallback = max(self.fallback or 0, t)
+
+    def on_failure(self, t, initial=False):
+        if self.pending_start or initial:
+            self.anchor, self.pending_start, self.initial_failed = t, False, True
+            return
+        if self.anchor is None:
+            # Logs rotated past the start line: a failed sync is logged when its
+            # 30 s HTTP timeout fires, so the slot began ~30 s earlier.
+            self.anchor, self.initial_failed = t - 30, True
+            return
+        k = round((t - self.anchor) / self.interval)
+        if k >= 1:
+            self.failed.add(k)
+
+    def status(self, now):
+        """-> (last_ok_time or None, consecutive_failures)."""
+        if self.anchor is None:
+            return self.fallback, 0
+        k = max(0, int((now - self.GRACE - self.anchor) // self.interval))
+        streak = 0
+        while k >= 1 and k in self.failed:
+            streak += 1
+            k -= 1
+        if k >= 1:
+            return self.anchor + k * self.interval, streak
+        if self.initial_failed:              # slot 0 (the initial sync) failed too
+            return None, streak + 1
+        return self.anchor, streak
 
 
 # --------------------------------------------------------------------------
@@ -206,6 +270,7 @@ class Collector:
         self.transfers = {}
         self.blocked = {}
         self.events = deque(maxlen=150)
+        self.sync = SyncTracker()
         self.container = {}
         self.net = {"rx_rate": 0.0, "tx_rate": 0.0, "total_rx": 0, "total_tx": 0}
         self.disk = {}
@@ -250,12 +315,16 @@ class Collector:
                 if (rec["total"] or 0) >= SMALL_BYTES:
                     self.events.append({"t": rec["t"], "kind": "done", "text": f"Verified & seeding {rec['label']}"})
             elif rec["type"] == "heartbeat":
-                self.container.update(heartbeat=rec["t"], hb_full=rec["full"], hb_slices=rec["slices"])
+                self.container.update(hb_full=rec["full"], hb_slices=rec["slices"])
+                self.sync.on_heartbeat(rec["t"])
             elif rec["type"] == "event":
                 if "blocked_key" in rec:
                     self.blocked[rec["blocked_key"]] = rec["blocked_reason"]
                 if "budget" in rec:
                     self.budget_from_log = rec["budget"]
+                    self.sync.on_start(rec["t"])
+                if rec.get("sync_failed"):
+                    self.sync.on_failure(rec["t"], initial=rec["text"].startswith("initial sync"))
                 self.events.append({"t": rec["t"], "kind": rec["kind"], "text": rec["text"]})
 
     def follow_logs(self):
@@ -305,6 +374,7 @@ class Collector:
             "image_ref": d.get("Config", {}).get("Image"),
             "region": flag("region") or env.get("OPENFACE_REGION", "global"),
             "budget_cfg": flag("budget") or env.get("STORAGE_BUDGET", "500GB"),
+            "poll_seconds": int(flag("poll-seconds") or 300),
             "api": flag("api") or env.get("OPENFACE_API", "https://openface.co"),
             "data_source": mount_src,
         }
@@ -369,6 +439,8 @@ class Collector:
             info = self.inspect()
             with self.lock:
                 self.container.update(info)
+                if info.get("poll_seconds"):
+                    self.sync.interval = info["poll_seconds"]
             dd = self.data_dir()
             try:
                 if not dd:
@@ -471,9 +543,11 @@ class Collector:
                     "peers": tr.get("peers"), "net": self.network["repos"].get(k),
                     "error": self.blocked.get(k) if state == "blocked" else None,
                 })
+            last_sync, sync_failures = self.sync.status(now)
             return {
                 "version": __version__, "title": self.title, "now": now,
-                "container": dict(self.container, name=self.cfg.container), "net": dict(self.net),
+                "container": dict(self.container, name=self.cfg.container, last_sync=last_sync,
+                                  sync_failures=sync_failures, sync_interval=self.sync.interval), "net": dict(self.net),
                 "disk": dict(self.disk), "budget": budget, "committed": sum(a["size"] for a in archives),
                 "archives": archives, "events": list(self.events)[-60:][::-1],
                 "network": self.network["stats"], "network_updated": self.network["updated"],
